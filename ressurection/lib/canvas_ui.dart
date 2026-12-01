@@ -46,48 +46,97 @@ class _CanvasUIState extends State<CanvasUI> {
 
   @override
   Widget build(BuildContext context) {
+    final isLandscape = MediaQuery.orientationOf(context) == Orientation.landscape;
     return Scaffold(
       backgroundColor: Colors.blueGrey.shade300,
       body: SafeArea(
-        child: Center(
-          child: AspectRatio(
-            aspectRatio: 9.0/16.0,
-            child: LayoutBuilder(
-              builder: (contex, constraints) {
-                return Listener(
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: (event) {
-                    if(_isAllowed(event) && activeId == null){
-                      activeId = event.pointer;
-                      final brush = _pointerMaker(event, constraints);
-                      _controller.startStroke(brush);
-                    }
-                  },
-                  onPointerMove: (event) {
-                    if(activeId == event.pointer){
-                      final brush = _pointerMaker(event, constraints);
-                      _controller.extendStroke(brush);
-                    }
-                  },
-                  onPointerUp: (event) {
-                    if(activeId == event.pointer){
-                      _controller.finishStroke();
-                      activeId = null;
-                    }
-                  },
-                  onPointerCancel: (event) {
-                    if(activeId == event.pointer){
-                      _controller.discardStroke();
-                      activeId = null;
-                    }
-                  },
-                  child: CustomPaint(
-                    painter: CanvasCustom(controller: _controller),
-                  ),
-                );
-              }
+        child: Stack(
+          children: [
+            Positioned(
+              top: 15,
+              left: 25,
+              child: isLandscape?
+              ElevatedButton.icon(
+                icon: Icon(Icons.delete_outlined),
+                onPressed: (){
+                  _controller.clear();
+                }, 
+                label: const Text("Clear")
+              ):
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  shape: CircleBorder(),
+                  padding: const EdgeInsets.all(16),
+                ),
+                onPressed: (){
+                  _controller.clear();
+                }, 
+                child: const Icon(Icons.delete_outlined)
+              )
             ),
-          ),
+            Positioned(
+              top: isLandscape? 65: 75,
+              left: 25,
+              child: isLandscape?
+              ElevatedButton.icon(
+                icon: Icon(Icons.undo_rounded),
+                onPressed: (){
+                  _controller.undoStroke();
+                }, 
+                label: const Text("Undo")
+              ):
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  shape: CircleBorder(),
+                  padding: const EdgeInsets.all(16),
+                ),
+                onPressed: (){
+                  _controller.undoStroke();
+                }, 
+                child: const Icon(Icons.undo_rounded)
+              )
+            ),
+            Center(
+              child: AspectRatio(
+                aspectRatio: 9.0/16.0,
+                child: LayoutBuilder(
+                  builder: (contex, constraints) {
+                    return Listener(
+                      behavior: HitTestBehavior.opaque,
+                      onPointerDown: (event) {
+                        if(_isAllowed(event) && activeId == null){
+                          activeId = event.pointer;
+                          final brush = _pointerMaker(event, constraints);
+                          _controller.startStroke(brush);
+                        }
+                      },
+                      onPointerMove: (event) {
+                        if(activeId == event.pointer){
+                          final brush = _pointerMaker(event, constraints);
+                          _controller.extendStroke(brush);
+                        }
+                      },
+                      onPointerUp: (event) {
+                        if(activeId == event.pointer){
+                          _controller.finishStroke();
+                          activeId = null;
+                        }
+                      },
+                      onPointerCancel: (event) {
+                        if(activeId == event.pointer){
+                          _controller.discardStroke();
+                          activeId = null;
+                        }
+                      },
+                      child: CustomPaint(
+                        painter: CanvasCustom(controller: _controller),
+                      ),
+                    );
+                  }
+                ),
+              ),
+            ),
+          ]
         )
       ),
     );
