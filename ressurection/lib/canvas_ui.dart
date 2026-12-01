@@ -1,0 +1,146 @@
+import 'dart:ui';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:ressurection/drawing_controller.dart';
+import 'package:ressurection/stroke.dart';
+
+class CanvasUI extends StatefulWidget {
+  const new({super.key});
+
+  @override
+  State<CanvasUI> createState() => _CanvasUIState();
+}
+
+class _CanvasUIState extends State<CanvasUI> {
+  late DrawingController _controller;
+  int? activeId;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = DrawingController();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  bool _isAllowed(PointerEvent event){
+    if(event.kind == PointerDeviceKind.stylus || event.kind == PointerDeviceKind.mouse){
+      return true;
+    }
+
+    return false;
+  }
+
+  StrokePoint _pointerMaker(PointerEvent event, BoxConstraints constraints){
+    double pressure = event.pressureMax == event.pressureMin? 0.5: (event.pressure - event.pressureMin)/(event.pressureMax - event.pressureMin);
+    return StrokePoint(
+      x: clampDouble((event.localPosition.dx/constraints.maxWidth), 0.0, 1.0), 
+      y: clampDouble((event.localPosition.dy/constraints.maxHeight), 0.0, 1.0), 
+      pressure: clampDouble(pressure, 0.0, 1.0)
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.blueGrey.shade300,
+      body: SafeArea(
+        child: Center(
+          child: AspectRatio(
+            aspectRatio: 9.0/16.0,
+            child: LayoutBuilder(
+              builder: (contex, constraints) {
+                return Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (event) {
+                    if(_isAllowed(event) && activeId == null){
+                      activeId = event.pointer;
+                      final brush = _pointerMaker(event, constraints);
+                      _controller.startStroke(brush);
+                    }
+                  },
+                  onPointerMove: (event) {
+                    if(activeId == event.pointer){
+                      final brush = _pointerMaker(event, constraints);
+                      _controller.extendStroke(brush);
+                    }
+                  },
+                  onPointerUp: (event) {
+                    if(activeId == event.pointer){
+                      _controller.finishStroke();
+                      activeId = null;
+                    }
+                  },
+                  onPointerCancel: (event) {
+                    if(activeId == event.pointer){
+                      _controller.discardStroke();
+                      activeId = null;
+                    }
+                  },
+                  child: CustomPaint(
+                    painter: CanvasCustom(controller: _controller),
+                  ),
+                );
+              }
+            ),
+          ),
+        )
+      ),
+    );
+  }
+}
+
+
+class CanvasCustom extends CustomPainter{
+
+  final DrawingController controller;
+
+  CanvasCustom({required this.controller}) :super(repaint: controller);
+
+  void _drawOneStroke(Canvas canvas, Size size, Stroke strokes){
+    Paint brush = Paint();
+    brush.color = Colors.white;
+    brush.strokeCap = StrokeCap.round;
+    brush.style = PaintingStyle.stroke;
+    final c = Offset(size.width*strokes.stroke[0].x, size.height*strokes.stroke[0].y);
+    canvas.drawCircle(c, 0.5, brush..strokeWidth =strokes.stroke[0].pressure..style=PaintingStyle.fill);
+    for(int i =1; i<strokes.stroke.length;i++){
+      final avg = (strokes.stroke[i-1].pressure + strokes.stroke[i].pressure)/2.0;
+      canvas.drawLine(
+        Offset(size.width*strokes.stroke[i-1].x, size.height*strokes.stroke[i-1].y), 
+        Offset(size.width*strokes.stroke[i].x, size.height*strokes.stroke[i].y), 
+        brush..strokeWidth = 1+(5*avg)
+      );
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRRect(
+      RRect.fromRectAndCorners(
+        Rect.fromLTWH(0, 0, size.width, size.height),
+      ), 
+      Paint()..color = Colors.black54
+    );
+
+    canvas.clipRect(Rect.fromLTWH(0, 0, size.width, size.height));
+
+    for(int i = 0; i<controller.strokes.length; i++){
+      _drawOneStroke(canvas, size, controller.strokes[i]);
+    }
+
+    if(!(controller.currentStroke == null)){
+      _drawOneStroke(canvas, size, controller.currentStroke!);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) {
+    return false;
+  }
+
+}
