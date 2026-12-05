@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:ressurection/drawing_controller.dart';
+import 'package:ressurection/json_data.dart';
 import 'package:ressurection/stroke.dart';
 
 class CanvasUI extends StatefulWidget {
@@ -47,6 +48,10 @@ class _CanvasUIState extends State<CanvasUI> {
   @override
   Widget build(BuildContext context) {
     final isLandscape = MediaQuery.orientationOf(context) == Orientation.landscape;
+    
+    final allSketches = JsonData.instance.sketches;
+    final firstSketch = allSketches.first;
+
     return Scaffold(
       backgroundColor: Colors.blueGrey.shade300,
       body: SafeArea(
@@ -98,7 +103,7 @@ class _CanvasUIState extends State<CanvasUI> {
             ),
             Center(
               child: AspectRatio(
-                aspectRatio: 9.0/16.0,
+                aspectRatio: firstSketch.width/firstSketch.height,
                 child: LayoutBuilder(
                   builder: (contex, constraints) {
                     return Listener(
@@ -128,8 +133,19 @@ class _CanvasUIState extends State<CanvasUI> {
                           activeId = null;
                         }
                       },
-                      child: CustomPaint(
-                        painter: CanvasCustom(controller: _controller),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.asset("assets/${firstSketch.image}"),
+                          Container(
+                            height: firstSketch.height,
+                            width: firstSketch.width,
+                            color: Colors.black.withAlpha(140),
+                          ),
+                          CustomPaint(
+                            painter: CanvasCustom(controller: _controller),
+                          ),
+                        ]
                       ),
                     );
                   }
@@ -169,12 +185,6 @@ class CanvasCustom extends CustomPainter{
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRRect(
-      RRect.fromRectAndCorners(
-        Rect.fromLTWH(0, 0, size.width, size.height),
-      ), 
-      Paint()..color = Colors.black54
-    );
 
     canvas.clipRect(Rect.fromLTWH(0, 0, size.width, size.height));
 
