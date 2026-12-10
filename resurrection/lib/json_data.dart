@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:ressurection/sketch_model.dart';
+import 'package:resurrection/sketch_model.dart';
 
 class JsonData {
   JsonData._internal();

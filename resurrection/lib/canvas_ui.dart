@@ -1,9 +1,9 @@
 import 'dart:ui';
-
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
-import 'package:ressurection/drawing_controller.dart';
-import 'package:ressurection/json_data.dart';
-import 'package:ressurection/stroke.dart';
+import 'package:resurrection/drawing_controller.dart';
+import 'package:resurrection/json_data.dart';
+import 'package:resurrection/stroke.dart';
 
 class CanvasUI extends StatefulWidget {
   const new({super.key});
@@ -99,6 +99,29 @@ class _CanvasUIState extends State<CanvasUI> {
                   _controller.undoStroke();
                 }, 
                 child: const Icon(Icons.undo_rounded)
+              )
+            ),
+            if(kDebugMode)
+              Positioned(
+              top: 105,
+              left: 25,
+              child: isLandscape?
+              ElevatedButton.icon(
+                icon: Icon(Icons.record_voice_over),
+                onPressed: (){
+                  _controller.record();
+                }, 
+                label: const Text("Record")
+              ):
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  shape: CircleBorder(),
+                  padding: const EdgeInsets.all(16),
+                ),
+                onPressed: (){
+                  _controller.record();
+                }, 
+                child: const Icon(Icons.record_voice_over)
               )
             ),
             Center(

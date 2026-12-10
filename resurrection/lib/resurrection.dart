@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:ressurection/canvas_ui.dart';
+import 'package:resurrection/canvas_ui.dart';
 
-class Ressurection extends StatelessWidget {
+class Resurrection extends StatelessWidget {
   const new({super.key});
 
   @override

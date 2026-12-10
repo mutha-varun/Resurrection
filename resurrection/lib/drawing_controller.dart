@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:ressurection/stroke.dart';
+import 'package:resurrection/stroke.dart';
 
 class DrawingController extends ChangeNotifier{
   List<Stroke> strokes=[];
@@ -31,6 +31,17 @@ class DrawingController extends ChangeNotifier{
     strokes.add(_currentStroke!);
     _currentStroke = null;
     notifyListeners();
+  }
+  int i =0;
+  void record(){
+    for(var str in strokes){
+      
+      print(i);
+      for(var pts in str.stroke){
+        print("${pts.x} / ${pts.y}");
+      }
+      i++;
+    }
   }
 
   void discardStroke(){

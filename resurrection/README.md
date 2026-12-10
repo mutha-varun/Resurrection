@@ -1,4 +1,4 @@
-# ressurection
+# resurrection
 
 A new Flutter project.
 
