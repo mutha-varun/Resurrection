@@ -6,6 +6,7 @@ class SketchModel {
   final double width;
   final double height;
   final String image;
+  final List<dynamic> lines;
 
   SketchModel({
     required this.name,
@@ -15,6 +16,7 @@ class SketchModel {
     required this.width,
     required this.height,
     required this.image,
+    required this.lines
   });
 
   factory SketchModel.fromJson(Map<String, dynamic> json) {
@@ -26,6 +28,7 @@ class SketchModel {
       width: json['width'] as double,
       height: json['height'] as double,
       image: json['image'] as String,
+      lines: json['lines'] as List<dynamic>
     );
   }
 }

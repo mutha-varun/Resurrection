@@ -15,6 +15,7 @@ class CanvasUI extends StatefulWidget {
 class _CanvasUIState extends State<CanvasUI> {
   late DrawingController _controller;
   int? activeId;
+  bool _showLines = false;
 
   @override
   void initState() {
@@ -101,9 +102,36 @@ class _CanvasUIState extends State<CanvasUI> {
                 child: const Icon(Icons.undo_rounded)
               )
             ),
+            Positioned(
+              top: isLandscape? 115: 125,
+              left: 25,
+              child: isLandscape?
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  padding: EdgeInsets.zero
+                ),
+                icon: _showLines? const Icon(Icons.visibility_off):const Icon(Icons.visibility),
+                onPressed: (){
+                  _controller.undoStroke();
+                }, 
+                label: const Text("Show Line")
+              ):
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  shape: CircleBorder(),
+                  padding: const EdgeInsets.all(16),
+                ),
+                onPressed: (){
+                  setState(() {
+                    _showLines = true;
+                  });
+                }, 
+                child: _showLines?const Icon(Icons.visibility_off):const Icon(Icons.visibility)
+              )
+            ),
             if(kDebugMode)
               Positioned(
-              top: 105,
+              top: 165,
               left: 25,
               child: isLandscape?
               ElevatedButton.icon(
@@ -165,6 +193,12 @@ class _CanvasUIState extends State<CanvasUI> {
                             width: firstSketch.width,
                             color: Colors.black.withAlpha(140),
                           ),
+                          IgnorePointer(
+                            child: CustomPaint(
+                              painter: Reference(
+                                lines: firstSketch.lines),
+                            ),
+                          ),
                           CustomPaint(
                             painter: CanvasCustom(controller: _controller),
                           ),
@@ -186,11 +220,12 @@ class _CanvasUIState extends State<CanvasUI> {
 class CanvasCustom extends CustomPainter{
 
   final DrawingController controller;
+  Paint brush = Paint();
 
   CanvasCustom({required this.controller}) :super(repaint: controller);
 
   void _drawOneStroke(Canvas canvas, Size size, Stroke strokes){
-    Paint brush = Paint();
+    
     brush.color = Colors.white;
     brush.strokeCap = StrokeCap.round;
     brush.style = PaintingStyle.stroke;
@@ -225,4 +260,56 @@ class CanvasCustom extends CustomPainter{
     return false;
   }
 
+}
+
+class Reference extends CustomPainter{
+  
+  List<dynamic> lines;
+  Reference({required this.lines});
+
+    Paint brush = Paint();
+    
+
+  @override
+  void paint(Canvas canvas, Size size){
+
+    late double x, y;
+    brush.color = Colors.grey.shade500.withAlpha(180);
+    brush.style = PaintingStyle.stroke;
+    brush.strokeWidth = 1.5;
+    brush.strokeCap = StrokeCap.round;
+    brush.strokeJoin = StrokeJoin.round;
+
+    
+    //canvas.clipRect(Rect.fromLTWH(0, 0, size.width, size.height));
+    
+    for(var m in lines){
+      for(var pts in m["segments"]){
+        Path path = Path();
+        bool first = true;
+        for(var p in pts){
+         
+          x = (p[0].toDouble())*size.width;
+          y = (p[1].toDouble())*size.height;
+          if(first){
+            path.moveTo(x, y);
+            first = false;
+          }
+          else{
+            path.lineTo(x, y);
+          }
+        }
+        if(m["closed"]){
+          path.close();
+        }
+
+        canvas.drawPath(path, brush);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) {
+    return false;
+  }
 }
