@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:resurrection/canvas_ui.dart';
+import 'package:resurrection/home_screen.dart';
 
 class Resurrection extends StatelessWidget {
   const new({super.key});
@@ -7,7 +7,7 @@ class Resurrection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      home: const CanvasUI(),
+      home: const HomeScreen(),
     );
   }
 }
