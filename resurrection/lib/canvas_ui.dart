@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:google_fonts/google_fonts.dart';
@@ -15,7 +16,7 @@ const _bloodBright = Color(0xFFD2323F);
 const _bone = Color(0xFFE8DCC4);
 const _ash = Color(0xFF8C8478);
 
-enum Stage { trace, copy }
+enum Stage { trace, copy, memory }
 
 class CanvasUI extends StatefulWidget {
   final SketchModel sketch;
@@ -40,9 +41,18 @@ class _CanvasUIState extends State<CanvasUI>
   bool _checking = false; // Copy: the answer is being shown
   List<Stroke> _asDrawn = []; // strokes before they were moved to match
 
+  static const _memoriseSeconds = 10;
+  static const _peekSeconds = 5;
+  static const _maxPeeks = 3;
+  int _peeksLeft = _maxPeeks;
+  Timer? _timer;
+  int _secondsLeft = 0; // above 0 while the study is being memorised
+
   bool get _isCopy => widget.stage == Stage.copy;
-  // Copy hides the answer except while checking
-  bool get _revealed => !_isCopy || _checking;
+  bool get _isMemory => widget.stage == Stage.memory;
+  bool get _isFreehand => _isCopy || _isMemory; // drawn without tracing
+  // Copy and Memory hide the answer except while checking
+  bool get _revealed => !_isFreehand || _checking;
 
   @override
   void initState() {
@@ -53,15 +63,42 @@ class _CanvasUIState extends State<CanvasUI>
     _controller = DrawingController();
     _repaint = Listenable.merge([_controller, _bleedAnim]);
     // copying by eye is harder: wider band and no break rule
-    scorer = _isCopy
+    scorer = _isFreehand
         ? TraceScorer(widget.sketch.lines,
-            tolerance: 0.03, breakFactor: double.infinity)
+            tolerance: _isMemory ? 0.04 : 0.03, breakFactor: double.infinity)
         : TraceScorer(widget.sketch.lines, tolerance: 0.005);
     _controller.addListener(_rescore);
+    if (_isMemory) _showStudy(_memoriseSeconds);
+  }
+
+  void _showStudy(int seconds) {
+    _timer?.cancel();
+    _secondsLeft = seconds;
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      setState(() => _secondsLeft--);
+      if (_secondsLeft <= 0) t.cancel();
+    });
+  }
+
+  // another short look, keeping everything drawn so far
+  void _peek() {
+    if (_peeksLeft == 0) return;
+    _controller.discardStroke();
+    activeId = null;
+    setState(() {
+      _peeksLeft--;
+      _showStudy(_peekSeconds);
+    });
+  }
+
+  void _ready() {
+    _timer?.cancel();
+    setState(() => _secondsLeft = 0);
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
     _controller.removeListener(_rescore);
     _controller.dispose();
     _bleedAnim.dispose();
@@ -102,7 +139,7 @@ class _CanvasUIState extends State<CanvasUI>
 
   void _rescore() {
     if (_controller.currentStroke != null) return;
-    if (_isCopy) {
+    if (_isFreehand) {
       // nothing is judged until Check is pressed
       if (_controller.strokes.isEmpty) {
         _wrongAt.clear();
@@ -166,7 +203,8 @@ class _CanvasUIState extends State<CanvasUI>
   void _clear() {
     setState(() {
       _checking = false;
-      if (_isCopy) _showLines = false;
+      _peeksLeft = _maxPeeks;
+      if (_isFreehand) _showLines = false;
     });
     _controller.clear();
   }
@@ -241,12 +279,20 @@ class _CanvasUIState extends State<CanvasUI>
             icon: Icons.undo_rounded,
             label: 'Undo',
             onTap: _controller.undoStroke),
-      if (_isCopy && !_checking)
-        _RiteButton(icon: Icons.search, label: 'Check', onTap: _check),
+      if (_isMemory && !_checking)
+        _RiteButton(
+            icon: Icons.remove_red_eye_outlined,
+            label: 'Peek $_peeksLeft',
+            onTap: _peek),
+      if (_isFreehand && !_checking)
+        _RiteButton(
+            icon: _isMemory ? Icons.check : Icons.search,
+            label: _isMemory ? 'Done' : 'Check',
+            onTap: _check),
       if (_isCopy && _checking)
         _RiteButton(
             icon: Icons.edit, label: 'Resume', active: true, onTap: _resume),
-      if (!_isCopy)
+      if (!_isFreehand)
         _RiteButton(
           icon: _showLines ? Icons.visibility_off : Icons.visibility,
           label: 'Lines',
@@ -320,7 +366,7 @@ class _CanvasUIState extends State<CanvasUI>
                     ),
                   ),
                 ],
-                if (_isCopy)
+                if (_isFreehand)
                   IgnorePointer(child: CustomPaint(painter: GridPainter())),
                 if (_showLines)
                   IgnorePointer(
@@ -339,6 +385,39 @@ class _CanvasUIState extends State<CanvasUI>
             ),
           );
         }),
+      ),
+    );
+  }
+
+  // Memory: the study is shown alone, then taken away
+  Widget _memoriseView(SketchModel sketch) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        children: [
+          Text(
+            'REMEMBER HIM  $_secondsLeft',
+            style: GoogleFonts.cinzel(
+                fontSize: 18, letterSpacing: 4, color: _bone),
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: sketch.width / sketch.height,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.asset("assets/${sketch.image}", fit: BoxFit.fill),
+                    CustomPaint(painter: GridPainter()),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _RiteButton(icon: Icons.check, label: 'Ready', onTap: _ready),
+        ],
       ),
     );
   }
@@ -424,7 +503,9 @@ class _CanvasUIState extends State<CanvasUI>
               children: [
                 _topBar(),
                 Expanded(
-                  child: isLandscape
+                  child: _secondsLeft > 0
+                      ? _memoriseView(sketch)
+                      : isLandscape
                       ? Row(
                           children: [
                             Padding(
