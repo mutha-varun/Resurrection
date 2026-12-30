@@ -33,18 +33,22 @@ class _HomeScreenState extends State<HomeScreen>
     super.dispose();
   }
 
+  void _openCanvas(dynamic sketch, Stage stage) {
+    Navigator.pop(context); // close the stage sheet
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (_) => CanvasUI(sketch: sketch, stage: stage)),
+    );
+  }
+
   void _openStages(dynamic sketch) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (_) => _StageSheet(
-        onTrace: () {
-          Navigator.pop(context);
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => CanvasUI(sketch: sketch,)),
-          );
-        },
+        onTrace: () => _openCanvas(sketch, Stage.trace),
+        onCopy: () => _openCanvas(sketch, Stage.copy),
       ),
     );
   }
@@ -421,7 +425,8 @@ class _Ornament extends StatelessWidget {
 
 class _StageSheet extends StatelessWidget {
   final VoidCallback onTrace;
-  const _StageSheet({required this.onTrace});
+  final VoidCallback onCopy;
+  const _StageSheet({required this.onTrace, required this.onCopy});
 
   @override
   Widget build(BuildContext context) {
@@ -448,9 +453,10 @@ class _StageSheet extends StatelessWidget {
             blurb: "Follow the master's lines.",
             onTap: onTrace,
           ),
-          const _StageTile(
+          _StageTile(
             title: 'Copy',
             blurb: 'Draw it again, reference beside you.',
+            onTap: onCopy,
           ),
           const _StageTile(
             title: 'Memory',
