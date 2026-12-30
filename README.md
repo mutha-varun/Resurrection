@@ -33,8 +33,8 @@ One study, three stages, so you can see what you really remember.
 | Stage | Challenge | Status |
 |:---|:---|:---:|
 | **I. Trace** | Draw over the study | ✅ Ready |
-| **II. Copy** | Draw with a reduced reference | 🔨 In progress |
-| **III. Memory** | Draw with the reference hidden | 🔨 In progress |
+| **II. Copy** | Draw with a reduced reference | ✅ Ready |
+| **III. Memory** | Draw with the reference hidden | ✅ Ready |
 
 ## Features
 
