@@ -1,6 +1,6 @@
 {
-    "name": "resurrection",
-    "short_name": "resurrection",
+    "name": "Resurrection",
+    "short_name": "Resurrection",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
