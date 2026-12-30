@@ -7,6 +7,7 @@ class Resurrection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      title: "Resurrection",
       home: const HomeScreen(),
     );
   }
