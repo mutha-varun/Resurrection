@@ -9,7 +9,7 @@
 ![iPad](https://img.shields.io/badge/iPad%20%2B%20Pencil-0d0d0d?style=for-the-badge&logo=apple&logoColor=c9a227)
 ![InnovArt](https://img.shields.io/badge/InnovArt-2027-6e0b14?style=for-the-badge)
 
-## [⚰️ Enter the crypt: live demo](https://mutha-varun.github.io/Resurrection/)
+## [⚰️ Enter the crypt: live demo](https://resurrectionvarun.netlify.app/)
 
 </div>
 
