@@ -49,6 +49,7 @@ class _HomeScreenState extends State<HomeScreen>
       builder: (_) => _StageSheet(
         onTrace: () => _openCanvas(sketch, Stage.trace),
         onCopy: () => _openCanvas(sketch, Stage.copy),
+        onMemory: () => _openCanvas(sketch, Stage.memory),
       ),
     );
   }
@@ -426,7 +427,9 @@ class _Ornament extends StatelessWidget {
 class _StageSheet extends StatelessWidget {
   final VoidCallback onTrace;
   final VoidCallback onCopy;
-  const _StageSheet({required this.onTrace, required this.onCopy});
+  final VoidCallback onMemory;
+  const _StageSheet(
+      {required this.onTrace, required this.onCopy, required this.onMemory});
 
   @override
   Widget build(BuildContext context) {
@@ -458,9 +461,10 @@ class _StageSheet extends StatelessWidget {
             blurb: 'Draw it again, reference beside you.',
             onTap: onCopy,
           ),
-          const _StageTile(
+          _StageTile(
             title: 'Memory',
             blurb: 'Raise it from memory alone.',
+            onTap: onMemory,
           ),
         ],
       ),
