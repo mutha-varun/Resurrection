@@ -30,8 +30,9 @@ class TraceScorer {
   final List<CheckPoint> checkPoints = [];
   final List<String> segmentNames = [];
   final List<double> segmentLengths = [];
+  final double breakFactor;
 
-  TraceScorer(this.lines, {this.tolerance = 0.02, this.checkGap = 0.01}) {
+  TraceScorer(this.lines, {this.tolerance = 0.02, this.checkGap = 0.01, this.breakFactor = 2.0}) {
     _build();
     _makeCheckPoints();
   }
@@ -111,18 +112,25 @@ class TraceScorer {
     final tolSq = tolerance * tolerance;
 
     for (final stroke in strokes) {
+      bool started = false;
+      bool broken = false;
+
       for (final p in stroke) {
         total++;
 
-        // accuracy: nearest piece
         double nearest = double.infinity;
         for (final s in pieces) {
           final d = distanceToPiece(p.dx, p.dy, s);
           if (d < nearest) nearest = d;
         }
-        if (nearest <= tolerance) onTarget++;
 
-        // completion: mark check points near this point
+        // once on the line, wandering far away breaks the stroke for good
+        if (started && nearest > tolerance * breakFactor) broken = true;
+        if (broken || nearest > tolerance) continue;
+
+        started = true;
+        onTarget++;
+
         for (final c in checkPoints) {
           if (c.covered) continue;
           final dx = c.x - p.dx;
