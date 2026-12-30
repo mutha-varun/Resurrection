@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:resurrection/aligner.dart';
 import 'package:resurrection/drawing_controller.dart';
 import 'package:resurrection/scoring.dart';
 import 'package:resurrection/sketch_model.dart';
@@ -14,9 +15,12 @@ const _bloodBright = Color(0xFFD2323F);
 const _bone = Color(0xFFE8DCC4);
 const _ash = Color(0xFF8C8478);
 
+enum Stage { trace, copy }
+
 class CanvasUI extends StatefulWidget {
   final SketchModel sketch;
-  const CanvasUI({super.key, required this.sketch});
+  final Stage stage;
+  const CanvasUI({super.key, required this.sketch, this.stage = Stage.trace});
 
   @override
   State<CanvasUI> createState() => _CanvasUIState();
@@ -33,6 +37,12 @@ class _CanvasUIState extends State<CanvasUI>
   late final Listenable _repaint;
   final Map<Stroke, int> _wrongAt = {};
   final Set<Stroke> _judged = {};
+  bool _checking = false; // Copy: the answer is being shown
+  List<Stroke> _asDrawn = []; // strokes before they were moved to match
+
+  bool get _isCopy => widget.stage == Stage.copy;
+  // Copy hides the answer except while checking
+  bool get _revealed => !_isCopy || _checking;
 
   @override
   void initState() {
@@ -42,7 +52,11 @@ class _CanvasUIState extends State<CanvasUI>
         vsync: this, duration: const Duration(milliseconds: 1500));
     _controller = DrawingController();
     _repaint = Listenable.merge([_controller, _bleedAnim]);
-    scorer = TraceScorer(widget.sketch.lines, tolerance: 0.005);
+    // copying by eye is harder: wider band and no break rule
+    scorer = _isCopy
+        ? TraceScorer(widget.sketch.lines,
+            tolerance: 0.03, breakFactor: double.infinity)
+        : TraceScorer(widget.sketch.lines, tolerance: 0.005);
     _controller.addListener(_rescore);
   }
 
@@ -88,10 +102,73 @@ class _CanvasUIState extends State<CanvasUI>
 
   void _rescore() {
     if (_controller.currentStroke != null) return;
+    if (_isCopy) {
+      // nothing is judged until Check is pressed
+      if (_controller.strokes.isEmpty) {
+        _wrongAt.clear();
+        result = null;
+      }
+      setState(() {});
+      return;
+    }
     _judgeNewStrokes();
     setState(() {
       result = scorer.score(toScoringStrokes(_controller.strokes));
     });
+  }
+
+  void _check() {
+    if (_controller.strokes.isEmpty) return;
+
+    final drawn = toScoringStrokes(_controller.strokes);
+    final a = findAlignment(
+      [for (final s in drawn) ...s],
+      [for (final c in scorer.checkPoints) Offset(c.x, c.y)],
+      scorer.tolerance,
+    );
+
+    _asDrawn = _controller.strokes;
+
+    // redraw the strokes where they were matched, so they sit on the study
+    _controller.strokes = [
+      for (final s in _controller.strokes)
+        Stroke(stroke: [
+          for (final p in s.stroke)
+            StrokePoint(
+              x: p.x * a.scale + a.dx,
+              y: p.y * a.scale + a.dy,
+              pressure: p.pressure,
+            )
+        ])
+    ];
+    _judgeNewStrokes();
+
+    setState(() {
+      result = scorer.score(toScoringStrokes(_controller.strokes));
+      _checking = true;
+      _showLines = true;
+    });
+    _bleedAnim.forward(from: 0);
+  }
+
+  // back to drawing, with the strokes exactly where they were
+  void _resume() {
+    _controller.strokes = _asDrawn;
+    _wrongAt.clear();
+    _judged.clear();
+    setState(() {
+      result = null;
+      _checking = false;
+      _showLines = false;
+    });
+  }
+
+  void _clear() {
+    setState(() {
+      _checking = false;
+      if (_isCopy) _showLines = false;
+    });
+    _controller.clear();
   }
 
   StrokePoint _pointerMaker(PointerEvent event, BoxConstraints constraints) {
@@ -144,9 +221,13 @@ class _CanvasUIState extends State<CanvasUI>
               ],
             ),
           ),
-          _ScoreGauge(label: 'ACCURACY', value: result?.accuracy ?? 0),
+          _ScoreGauge(
+              label: 'ACCURACY',
+              value: _revealed ? result?.accuracy ?? 0 : null),
           const SizedBox(width: 16),
-          _ScoreGauge(label: 'COMPLETION', value: result?.completion ?? 0),
+          _ScoreGauge(
+              label: 'COMPLETION',
+              value: _revealed ? result?.completion ?? 0 : null),
         ],
       ),
     );
@@ -154,16 +235,24 @@ class _CanvasUIState extends State<CanvasUI>
 
   Widget _toolRail(bool vertical) {
     final items = <Widget>[
-      _RiteButton(
-          icon: Icons.delete_outlined, label: 'Clear', onTap: _controller.clear),
-      _RiteButton(
-          icon: Icons.undo_rounded, label: 'Undo', onTap: _controller.undoStroke),
-      _RiteButton(
-        icon: _showLines ? Icons.visibility_off : Icons.visibility,
-        label: 'Lines',
-        active: _showLines,
-        onTap: () => setState(() => _showLines = !_showLines),
-      ),
+      _RiteButton(icon: Icons.delete_outlined, label: 'Clear', onTap: _clear),
+      if (!_checking)
+        _RiteButton(
+            icon: Icons.undo_rounded,
+            label: 'Undo',
+            onTap: _controller.undoStroke),
+      if (_isCopy && !_checking)
+        _RiteButton(icon: Icons.search, label: 'Check', onTap: _check),
+      if (_isCopy && _checking)
+        _RiteButton(
+            icon: Icons.edit, label: 'Resume', active: true, onTap: _resume),
+      if (!_isCopy)
+        _RiteButton(
+          icon: _showLines ? Icons.visibility_off : Icons.visibility,
+          label: 'Lines',
+          active: _showLines,
+          onTap: () => setState(() => _showLines = !_showLines),
+        ),
       if (kDebugMode)
         _RiteButton(
             icon: Icons.fiber_manual_record,
@@ -198,7 +287,7 @@ class _CanvasUIState extends State<CanvasUI>
           return Listener(
             behavior: HitTestBehavior.opaque,
             onPointerDown: (event) {
-              if (_isAllowed(event) && activeId == null) {
+              if (!_checking && _isAllowed(event) && activeId == null) {
                 activeId = event.pointer;
                 _controller.startStroke(_pointerMaker(event, constraints));
               }
@@ -223,12 +312,16 @@ class _CanvasUIState extends State<CanvasUI>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Image.asset("assets/${sketch.image}", fit: BoxFit.fill),
-                IgnorePointer(
-                  child: CustomPaint(
-                    painter: RestorePainter(scorer: scorer, result: result),
+                if (_revealed) ...[
+                  Image.asset("assets/${sketch.image}", fit: BoxFit.fill),
+                  IgnorePointer(
+                    child: CustomPaint(
+                      painter: RestorePainter(scorer: scorer, result: result),
+                    ),
                   ),
-                ),
+                ],
+                if (_isCopy)
+                  IgnorePointer(child: CustomPaint(painter: GridPainter())),
                 if (_showLines)
                   IgnorePointer(
                     child: CustomPaint(
@@ -246,6 +339,52 @@ class _CanvasUIState extends State<CanvasUI>
             ),
           );
         }),
+      ),
+    );
+  }
+
+  // the canvas, with a small reference next to it in Copy
+  Widget _workArea(SketchModel sketch, bool isLandscape) {
+    final canvas = Center(child: _framedCanvas(sketch));
+    if (!_isCopy) {
+      return Padding(padding: const EdgeInsets.all(16), child: canvas);
+    }
+
+    final reference = Center(
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: _panel,
+          border: Border.all(color: _blood, width: 1.5),
+        ),
+        child: AspectRatio(
+          aspectRatio: sketch.width / sketch.height,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset("assets/${sketch.image}", fit: BoxFit.fill),
+              CustomPaint(painter: GridPainter()),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Flex(
+        direction: isLandscape ? Axis.horizontal : Axis.vertical,
+        children: isLandscape
+            ? [
+                Expanded(flex: 3, child: canvas),
+                const SizedBox(width: 16),
+                Expanded(flex: 2, child: reference),
+              ]
+            : [
+                Expanded(flex: 2, child: reference),
+                const SizedBox(height: 16),
+                Expanded(flex: 3, child: canvas),
+              ],
       ),
     );
   }
@@ -292,26 +431,12 @@ class _CanvasUIState extends State<CanvasUI>
                               padding: const EdgeInsets.only(left: 16, right: 8),
                               child: Center(child: _toolRail(true)),
                             ),
-                            Expanded(
-                              child: Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: _framedCanvas(sketch),
-                                ),
-                              ),
-                            ),
+                            Expanded(child: _workArea(sketch, isLandscape)),
                           ],
                         )
                       : Column(
                           children: [
-                            Expanded(
-                              child: Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: _framedCanvas(sketch),
-                                ),
-                              ),
-                            ),
+                            Expanded(child: _workArea(sketch, isLandscape)),
                             Padding(
                               padding: const EdgeInsets.only(bottom: 14),
                               child: _toolRail(false),
@@ -380,7 +505,7 @@ class _RiteButton extends StatelessWidget {
 
 class _ScoreGauge extends StatelessWidget {
   final String label;
-  final double value;
+  final double? value; // null while the score is hidden
   const _ScoreGauge({required this.label, required this.value});
 
   @override
@@ -400,7 +525,7 @@ class _ScoreGauge extends StatelessWidget {
               ),
               const Spacer(),
               Text(
-                '${(value * 100).round()}%',
+                value == null ? '?' : '${(value! * 100).round()}%',
                 style: GoogleFonts.cinzel(
                   fontSize: 13,
                   fontWeight: FontWeight.bold,
@@ -419,7 +544,7 @@ class _ScoreGauge extends StatelessWidget {
             child: Align(
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
-                widthFactor: value.clamp(0.0, 1.0),
+                widthFactor: (value ?? 0).clamp(0.0, 1.0),
                 child: Container(
                   decoration: BoxDecoration(
                     color: _bloodBright,
@@ -503,9 +628,29 @@ class CanvasCustom extends CustomPainter{
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) {
-    return false;
+    return true; // strokes can be swapped while checking
   }
 
+}
+
+class GridPainter extends CustomPainter {
+  static const int cells = 4; // squares across and down
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = Paint()
+      ..color = _bloodBright.withAlpha(110)
+      ..strokeWidth = 1;
+    for (int i = 1; i < cells; i++) {
+      final x = size.width * i / cells;
+      final y = size.height * i / cells;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), line);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class Reference extends CustomPainter{
