@@ -1,242 +1,488 @@
 import 'dart:ui';
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:resurrection/drawing_controller.dart';
-import 'package:resurrection/json_data.dart';
+import 'package:resurrection/scoring.dart';
+import 'package:resurrection/sketch_model.dart';
 import 'package:resurrection/stroke.dart';
 
+const _bg = Color(0xFF07050A);
+const _panel = Color(0xFF150E16);
+const _blood = Color(0xFF9B111E);
+const _bloodBright = Color(0xFFD2323F);
+const _bone = Color(0xFFE8DCC4);
+const _ash = Color(0xFF8C8478);
+
 class CanvasUI extends StatefulWidget {
-  const new({super.key});
+  final SketchModel sketch;
+  const CanvasUI({super.key, required this.sketch});
 
   @override
   State<CanvasUI> createState() => _CanvasUIState();
 }
 
-class _CanvasUIState extends State<CanvasUI> {
+class _CanvasUIState extends State<CanvasUI>
+    with SingleTickerProviderStateMixin {
   late DrawingController _controller;
   int? activeId;
-  bool _showLines = false;
+  late bool _showLines;
+  late final TraceScorer scorer;
+  ScoreResult? result;
+  late final AnimationController _bleedAnim;
+  late final Listenable _repaint;
+  final Map<Stroke, int> _wrongAt = {};
+  final Set<Stroke> _judged = {};
 
   @override
   void initState() {
     super.initState();
+    _showLines = false;
+    _bleedAnim = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1500));
     _controller = DrawingController();
+    _repaint = Listenable.merge([_controller, _bleedAnim]);
+    scorer = TraceScorer(widget.sketch.lines, tolerance: 0.005);
+    _controller.addListener(_rescore);
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_rescore);
     _controller.dispose();
+    _bleedAnim.dispose();
     super.dispose();
   }
 
-  bool _isAllowed(PointerEvent event){
-    if(event.kind == PointerDeviceKind.stylus || event.kind == PointerDeviceKind.mouse){
-      return true;
+  void _judgeNewStrokes() {
+    if (_controller.strokes.isEmpty) {
+      _wrongAt.clear();
+      _judged.clear();
+      return;
     }
-
-    return false;
+    for (final s in _controller.strokes) {
+      if (_judged.contains(s)) continue;
+      _judged.add(s);
+      int off = 0;
+      for (final p in s.stroke) {
+        if (!scorer.isOnTarget(p.x, p.y)) off++;
+      }
+      if (off / s.stroke.length > 0.5) {
+        _wrongAt[s] = DateTime.now().millisecondsSinceEpoch;
+        _bleedAnim.forward(from: 0);
+      }
+    }
   }
 
-  StrokePoint _pointerMaker(PointerEvent event, BoxConstraints constraints){
-    double pressure = event.pressureMax == event.pressureMin? 0.5: (event.pressure - event.pressureMin)/(event.pressureMax - event.pressureMin);
+  List<List<Offset>> toScoringStrokes(List<Stroke> strokes) {
+    return [
+      for (final s in strokes)
+        [for (final p in s.stroke) Offset(p.x, p.y)]
+    ];
+  }
+
+  bool _isAllowed(PointerEvent event) {
+    return event.kind == PointerDeviceKind.stylus ||
+        event.kind == PointerDeviceKind.mouse;
+  }
+
+  void _rescore() {
+    if (_controller.currentStroke != null) return;
+    _judgeNewStrokes();
+    setState(() {
+      result = scorer.score(toScoringStrokes(_controller.strokes));
+    });
+  }
+
+  StrokePoint _pointerMaker(PointerEvent event, BoxConstraints constraints) {
+    double pressure = event.pressureMax == event.pressureMin
+        ? 0.5
+        : (event.pressure - event.pressureMin) /
+            (event.pressureMax - event.pressureMin);
     return StrokePoint(
-      x: clampDouble((event.localPosition.dx/constraints.maxWidth), 0.0, 1.0), 
-      y: clampDouble((event.localPosition.dy/constraints.maxHeight), 0.0, 1.0), 
-      pressure: clampDouble(pressure, 0.0, 1.0)
+      x: clampDouble(event.localPosition.dx / constraints.maxWidth, 0.0, 1.0),
+      y: clampDouble(event.localPosition.dy / constraints.maxHeight, 0.0, 1.0),
+      pressure: clampDouble(pressure, 0.0, 1.0),
+    );
+  }
+
+  // ---------- pieces of the screen ----------
+
+  Widget _topBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: Row(
+        children: [
+          _RiteButton(
+            icon: Icons.arrow_back,
+            label: 'Back',
+            onTap: () => Navigator.pop(context),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'The Skull',
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.unifrakturCook(
+                    fontSize: 32,
+                    color: _bone,
+                    shadows: [
+                      Shadow(color: _blood.withAlpha(220), blurRadius: 18),
+                    ],
+                  ),
+                ),
+                Text(
+                  'HOLLAR, AFTER LEONARDO, 1645',
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.cinzel(
+                      fontSize: 10, letterSpacing: 2.5, color: _ash),
+                ),
+              ],
+            ),
+          ),
+          _ScoreGauge(label: 'ACCURACY', value: result?.accuracy ?? 0),
+          const SizedBox(width: 16),
+          _ScoreGauge(label: 'COMPLETION', value: result?.completion ?? 0),
+        ],
+      ),
+    );
+  }
+
+  Widget _toolRail(bool vertical) {
+    final items = <Widget>[
+      _RiteButton(
+          icon: Icons.delete_outlined, label: 'Clear', onTap: _controller.clear),
+      _RiteButton(
+          icon: Icons.undo_rounded, label: 'Undo', onTap: _controller.undoStroke),
+      _RiteButton(
+        icon: _showLines ? Icons.visibility_off : Icons.visibility,
+        label: 'Lines',
+        active: _showLines,
+        onTap: () => setState(() => _showLines = !_showLines),
+      ),
+      if (kDebugMode)
+        _RiteButton(
+            icon: Icons.fiber_manual_record,
+            label: 'Record',
+            onTap: _controller.record),
+    ];
+
+    final spaced = <Widget>[];
+    for (int i = 0; i < items.length; i++) {
+      if (i > 0) spaced.add(const SizedBox(width: 18, height: 18));
+      spaced.add(items[i]);
+    }
+    return vertical
+        ? Column(mainAxisSize: MainAxisSize.min, children: spaced)
+        : Row(mainAxisSize: MainAxisSize.min, children: spaced);
+  }
+
+  Widget _framedCanvas(SketchModel sketch) {
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: _panel,
+        border: Border.all(color: _blood, width: 2.5),
+        boxShadow: [
+          BoxShadow(color: _blood.withAlpha(110), blurRadius: 32),
+          const BoxShadow(color: Colors.black, blurRadius: 14),
+        ],
+      ),
+      child: AspectRatio(
+        aspectRatio: sketch.width / sketch.height,
+        child: LayoutBuilder(builder: (context, constraints) {
+          return Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (event) {
+              if (_isAllowed(event) && activeId == null) {
+                activeId = event.pointer;
+                _controller.startStroke(_pointerMaker(event, constraints));
+              }
+            },
+            onPointerMove: (event) {
+              if (activeId == event.pointer) {
+                _controller.extendStroke(_pointerMaker(event, constraints));
+              }
+            },
+            onPointerUp: (event) {
+              if (activeId == event.pointer) {
+                _controller.finishStroke();
+                activeId = null;
+              }
+            },
+            onPointerCancel: (event) {
+              if (activeId == event.pointer) {
+                _controller.discardStroke();
+                activeId = null;
+              }
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset("assets/${sketch.image}", fit: BoxFit.fill),
+                IgnorePointer(
+                  child: CustomPaint(
+                    painter: RestorePainter(scorer: scorer, result: result),
+                  ),
+                ),
+                if (_showLines)
+                  IgnorePointer(
+                    child: CustomPaint(
+                      painter: Reference(lines: sketch.lines),
+                    ),
+                  ),
+                CustomPaint(
+                  painter: CanvasCustom(
+                    controller: _controller,
+                    wrongAt: _wrongAt,
+                    repaint: _repaint,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isLandscape = MediaQuery.orientationOf(context) == Orientation.landscape;
-    
-    final allSketches = JsonData.instance.sketches;
-    final firstSketch = allSketches.first;
+    final isLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final sketch = widget.sketch;
 
     return Scaffold(
-      backgroundColor: Colors.blueGrey.shade300,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            Positioned(
-              top: 15,
-              left: 25,
-              child: isLandscape?
-              ElevatedButton.icon(
-                icon: Icon(Icons.delete_outlined),
-                onPressed: (){
-                  _controller.clear();
-                }, 
-                label: const Text("Clear")
-              ):
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  shape: CircleBorder(),
-                  padding: const EdgeInsets.all(16),
-                ),
-                onPressed: (){
-                  _controller.clear();
-                }, 
-                child: const Icon(Icons.delete_outlined)
-              )
+      backgroundColor: _bg,
+      body: Stack(
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment(0, -0.6),
+                radius: 1.2,
+                colors: [Color(0xFF2A0A12), _bg],
+              ),
             ),
-            Positioned(
-              top: isLandscape? 65: 75,
-              left: 25,
-              child: isLandscape?
-              ElevatedButton.icon(
-                icon: Icon(Icons.undo_rounded),
-                onPressed: (){
-                  _controller.undoStroke();
-                }, 
-                label: const Text("Undo")
-              ):
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  shape: CircleBorder(),
-                  padding: const EdgeInsets.all(16),
-                ),
-                onPressed: (){
-                  _controller.undoStroke();
-                }, 
-                child: const Icon(Icons.undo_rounded)
-              )
-            ),
-            Positioned(
-              top: isLandscape? 115: 125,
-              left: 25,
-              child: isLandscape?
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  padding: EdgeInsets.zero
-                ),
-                icon: _showLines? const Icon(Icons.visibility_off):const Icon(Icons.visibility),
-                onPressed: (){
-                  _controller.undoStroke();
-                }, 
-                label: const Text("Show Line")
-              ):
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  shape: CircleBorder(),
-                  padding: const EdgeInsets.all(16),
-                ),
-                onPressed: (){
-                  setState(() {
-                    _showLines = true;
-                  });
-                }, 
-                child: _showLines?const Icon(Icons.visibility_off):const Icon(Icons.visibility)
-              )
-            ),
-            if(kDebugMode)
-              Positioned(
-              top: 165,
-              left: 25,
-              child: isLandscape?
-              ElevatedButton.icon(
-                icon: Icon(Icons.record_voice_over),
-                onPressed: (){
-                  _controller.record();
-                }, 
-                label: const Text("Record")
-              ):
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  shape: CircleBorder(),
-                  padding: const EdgeInsets.all(16),
-                ),
-                onPressed: (){
-                  _controller.record();
-                }, 
-                child: const Icon(Icons.record_voice_over)
-              )
-            ),
-            Center(
-              child: AspectRatio(
-                aspectRatio: firstSketch.width/firstSketch.height,
-                child: LayoutBuilder(
-                  builder: (contex, constraints) {
-                    return Listener(
-                      behavior: HitTestBehavior.opaque,
-                      onPointerDown: (event) {
-                        if(_isAllowed(event) && activeId == null){
-                          activeId = event.pointer;
-                          final brush = _pointerMaker(event, constraints);
-                          _controller.startStroke(brush);
-                        }
-                      },
-                      onPointerMove: (event) {
-                        if(activeId == event.pointer){
-                          final brush = _pointerMaker(event, constraints);
-                          _controller.extendStroke(brush);
-                        }
-                      },
-                      onPointerUp: (event) {
-                        if(activeId == event.pointer){
-                          _controller.finishStroke();
-                          activeId = null;
-                        }
-                      },
-                      onPointerCancel: (event) {
-                        if(activeId == event.pointer){
-                          _controller.discardStroke();
-                          activeId = null;
-                        }
-                      },
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Image.asset("assets/${firstSketch.image}"),
-                          Container(
-                            height: firstSketch.height,
-                            width: firstSketch.width,
-                            color: Colors.black.withAlpha(140),
-                          ),
-                          IgnorePointer(
-                            child: CustomPaint(
-                              painter: Reference(
-                                lines: firstSketch.lines),
-                            ),
-                          ),
-                          CustomPaint(
-                            painter: CanvasCustom(controller: _controller),
-                          ),
-                        ]
-                      ),
-                    );
-                  }
+          ),
+          IgnorePointer(
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  radius: 1.1,
+                  colors: [Colors.transparent, Colors.black.withAlpha(210)],
+                  stops: const [0.55, 1],
                 ),
               ),
             ),
-          ]
-        )
+          ),
+          SafeArea(
+            child: Column(
+              children: [
+                _topBar(),
+                Expanded(
+                  child: isLandscape
+                      ? Row(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(left: 16, right: 8),
+                              child: Center(child: _toolRail(true)),
+                            ),
+                            Expanded(
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: _framedCanvas(sketch),
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : Column(
+                          children: [
+                            Expanded(
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: _framedCanvas(sketch),
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: _toolRail(false),
+                            ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
+// ---------- gothic widgets ----------
+
+class _RiteButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+
+  const _RiteButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.active = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: active ? _blood.withAlpha(90) : _panel,
+              border: Border.all(
+                color: active ? _bloodBright : _blood.withAlpha(160),
+                width: 1.5,
+              ),
+              boxShadow: active
+                  ? [BoxShadow(color: _blood.withAlpha(150), blurRadius: 16)]
+                  : [],
+            ),
+            child: Icon(icon, color: _bone, size: 22),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label.toUpperCase(),
+            style: GoogleFonts.cinzel(
+                fontSize: 9, letterSpacing: 2, color: _ash),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScoreGauge extends StatelessWidget {
+  final String label;
+  final double value;
+  const _ScoreGauge({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 124,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                label,
+                style: GoogleFonts.cinzel(
+                    fontSize: 9, letterSpacing: 1.5, color: _ash),
+              ),
+              const Spacer(),
+              Text(
+                '${(value * 100).round()}%',
+                style: GoogleFonts.cinzel(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: _bone,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              color: const Color(0xFF2A1F2A),
+              borderRadius: BorderRadius.circular(2),
+            ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: value.clamp(0.0, 1.0),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: _bloodBright,
+                    borderRadius: BorderRadius.circular(2),
+                    boxShadow: [
+                      BoxShadow(color: _blood.withAlpha(180), blurRadius: 6),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class CanvasCustom extends CustomPainter{
 
   final DrawingController controller;
+  final Map<Stroke, int> wrongAt;
   Paint brush = Paint();
 
-  CanvasCustom({required this.controller}) :super(repaint: controller);
+  CanvasCustom({
+    required this.controller,
+    required this.wrongAt,
+    required Listenable repaint,
+  }) : super(repaint: repaint);
 
-  void _drawOneStroke(Canvas canvas, Size size, Stroke strokes){
-    
-    brush.color = Colors.white;
+ void _drawOneStroke(Canvas canvas, Size size, Stroke stroke) {
+    Color color = Colors.white;
+    double blur = 0;
+    double extra = 0;
+
+    final start = wrongAt[stroke];
+    if (start != null) {
+      final age = DateTime.now().millisecondsSinceEpoch - start;
+      final t = (age / 1500).clamp(0.0, 1.0);
+      color = Color.lerp(
+          Colors.redAccent, Colors.red.shade900.withAlpha(170), t)!;
+      blur = (1 - t) * 8;
+      extra = (1 - t) * 6;
+    }
+
+    brush.color = color;
     brush.strokeCap = StrokeCap.round;
+    brush.maskFilter =
+        blur > 0.1 ? MaskFilter.blur(BlurStyle.normal, blur) : null;
+
+    final pts = stroke.stroke;
+    brush.style = PaintingStyle.fill;
+    canvas.drawCircle(
+        Offset(size.width * pts[0].x, size.height * pts[0].y), 0.5 + extra / 2, brush);
+
     brush.style = PaintingStyle.stroke;
-    final c = Offset(size.width*strokes.stroke[0].x, size.height*strokes.stroke[0].y);
-    canvas.drawCircle(c, 0.5, brush..strokeWidth =strokes.stroke[0].pressure..style=PaintingStyle.fill);
-    for(int i =1; i<strokes.stroke.length;i++){
-      final avg = (strokes.stroke[i-1].pressure + strokes.stroke[i].pressure)/2.0;
+    for (int i = 1; i < pts.length; i++) {
+      final avg = (pts[i - 1].pressure + pts[i].pressure) / 2.0;
+      brush.strokeWidth = 1 + (5 * avg) + extra;
       canvas.drawLine(
-        Offset(size.width*strokes.stroke[i-1].x, size.height*strokes.stroke[i-1].y), 
-        Offset(size.width*strokes.stroke[i].x, size.height*strokes.stroke[i].y), 
-        brush..strokeWidth = 1+(5*avg)
+        Offset(size.width * pts[i - 1].x, size.height * pts[i - 1].y),
+        Offset(size.width * pts[i].x, size.height * pts[i].y),
+        brush,
       );
     }
   }
@@ -312,4 +558,32 @@ class Reference extends CustomPainter{
   bool shouldRepaint(covariant CustomPainter oldDelegate) {
     return false;
   }
+}
+
+class RestorePainter extends CustomPainter {
+  final TraceScorer scorer;
+  final ScoreResult? result;
+  RestorePainter({required this.scorer, required this.result});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.saveLayer(rect, Paint());
+    canvas.drawRect(rect, Paint()..color = Colors.black.withAlpha(140));
+
+    final hole = Paint()
+      ..blendMode = BlendMode.clear
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+    final r = scorer.tolerance * 1.2 * size.width;
+
+    for (final c in scorer.checkPoints) {
+      if (c.covered) {
+        canvas.drawCircle(Offset(c.x * size.width, c.y * size.height), r, hole);
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(RestorePainter old) => old.result != result;
 }
