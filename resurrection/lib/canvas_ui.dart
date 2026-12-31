@@ -31,6 +31,7 @@ class _CanvasUIState extends State<CanvasUI>
     with SingleTickerProviderStateMixin {
   late DrawingController _controller;
   int? activeId;
+  bool _erasing = false; // Copy and Memory: touching a stroke removes it
   late bool _showLines;
   late final TraceScorer scorer;
   ScoreResult? result;
@@ -204,9 +205,38 @@ class _CanvasUIState extends State<CanvasUI>
     setState(() {
       _checking = false;
       _peeksLeft = _maxPeeks;
+      _erasing = false;
       if (_isFreehand) _showLines = false;
     });
     _controller.clear();
+  }
+
+  // removes every whole stroke that passes under the pointer
+  void _eraseAt(PointerEvent event, BoxConstraints constraints) {
+    const reach = 12.0; // in screen pixels
+    final w = constraints.maxWidth, h = constraints.maxHeight;
+    final at = event.localPosition;
+
+    bool touches(Stroke s) {
+      final pts = s.stroke;
+      for (int i = 0; i < pts.length; i++) {
+        final a = pts[i];
+        final b = pts[i + 1 < pts.length ? i + 1 : i];
+        final piece = Piece(a.x * w, a.y * h, b.x * w, b.y * h, 0);
+        if (TraceScorer.distanceToPiece(at.dx, at.dy, piece) <= reach) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    final kept = [
+      for (final s in _controller.strokes)
+        if (!touches(s)) s
+    ];
+    if (kept.length != _controller.strokes.length) {
+      _controller.replaceStrokes(kept);
+    }
   }
 
   StrokePoint _pointerMaker(PointerEvent event, BoxConstraints constraints) {
@@ -279,6 +309,12 @@ class _CanvasUIState extends State<CanvasUI>
             icon: Icons.undo_rounded,
             label: 'Undo',
             onTap: _controller.undoStroke),
+      if (_isFreehand && !_checking)
+        _RiteButton(
+            icon: Icons.auto_fix_normal,
+            label: 'Erase',
+            active: _erasing,
+            onTap: () => setState(() => _erasing = !_erasing)),
       if (_isMemory && !_checking)
         _RiteButton(
             icon: Icons.remove_red_eye_outlined,
@@ -335,12 +371,20 @@ class _CanvasUIState extends State<CanvasUI>
             onPointerDown: (event) {
               if (!_checking && _isAllowed(event) && activeId == null) {
                 activeId = event.pointer;
-                _controller.startStroke(_pointerMaker(event, constraints));
+                if (_erasing) {
+                  _eraseAt(event, constraints);
+                } else {
+                  _controller.startStroke(_pointerMaker(event, constraints));
+                }
               }
             },
             onPointerMove: (event) {
               if (activeId == event.pointer) {
-                _controller.extendStroke(_pointerMaker(event, constraints));
+                if (_erasing) {
+                  _eraseAt(event, constraints);
+                } else {
+                  _controller.extendStroke(_pointerMaker(event, constraints));
+                }
               }
             },
             onPointerUp: (event) {

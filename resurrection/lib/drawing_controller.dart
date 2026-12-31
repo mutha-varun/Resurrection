@@ -61,6 +61,11 @@ class DrawingController extends ChangeNotifier{
     notifyListeners();
   }
 
+  void replaceStrokes(List<Stroke> kept){
+    strokes = kept;
+    notifyListeners();
+  }
+
   void clear(){
     strokes = [];
     _currentStroke = null;
