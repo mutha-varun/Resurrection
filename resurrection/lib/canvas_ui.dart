@@ -839,12 +839,12 @@ class RestorePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
     canvas.saveLayer(rect, Paint());
-    canvas.drawRect(rect, Paint()..color = Colors.black.withAlpha(140));
+    canvas.drawRect(rect, Paint()..color = Colors.black.withAlpha(180));
 
     final hole = Paint()
       ..blendMode = BlendMode.clear
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
-    final r = scorer.tolerance * 1.2 * size.width;
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+    final r = size.width * 0.03;
 
     for (final c in scorer.checkPoints) {
       if (c.covered) {
